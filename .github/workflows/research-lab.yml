@@ -1,0 +1,103 @@
+name: Research Lab
+
+on:
+  workflow_dispatch:
+    inputs:
+      cards_dir:
+        description: "Directory containing card assets"
+        required: false
+        default: "assets"
+        type: string
+      left_card:
+        description: "Left card stem (without .webp)"
+        required: false
+        default: "IMG_8376"
+        type: string
+      right_card:
+        description: "Right card stem (without .webp)"
+        required: false
+        default: "IMG_8377"
+        type: string
+      left_print:
+        description: "Left card print number"
+        required: false
+        default: "123"
+        type: string
+      right_print:
+        description: "Right card print number"
+        required: false
+        default: "808"
+        type: string
+      discord_url:
+        description: "Optional Discord CDN URL of a rendered drop (leave empty for local resize sim)"
+        required: false
+        default: ""
+        type: string
+      run_cvvdp:
+        description: "Run ColorVideoVDP on CPU (installs PyTorch, adds ~2-4 min)"
+        required: false
+        default: false
+        type: boolean
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  research-lab:
+    name: Perceptual & codec research lab
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install libwebp CLI tools
+        run: sudo apt-get update && sudo apt-get install -y webp
+
+      - name: Install Python metrics stack
+        run: pip install --upgrade pip numpy pillow matplotlib flip-evaluator
+
+      - name: Install ColorVideoVDP (optional)
+        if: ${{ inputs.run_cvvdp }}
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          pip install cvvdp
+
+      - name: Run research lab
+        env:
+          CARDS_DIR: ${{ inputs.cards_dir }}
+          LEFT_CARD: ${{ inputs.left_card }}
+          RIGHT_CARD: ${{ inputs.right_card }}
+          LEFT_PRINT: ${{ inputs.left_print }}
+          RIGHT_PRINT: ${{ inputs.right_print }}
+          DISCORD_URL: ${{ inputs.discord_url }}
+          RUN_CVVDP: ${{ inputs.run_cvvdp }}
+        run: |
+          ARGS=(
+            --cards-dir "$CARDS_DIR"
+            --left-card "$LEFT_CARD"
+            --right-card "$RIGHT_CARD"
+            --left-print "$LEFT_PRINT"
+            --right-print "$RIGHT_PRINT"
+            --out-dir research_out
+          )
+          if [ -n "$DISCORD_URL" ]; then
+            ARGS+=(--discord-url "$DISCORD_URL")
+          fi
+          if [ "$RUN_CVVDP" = "true" ]; then
+            ARGS+=(--run-cvvdp)
+          fi
+          python3 scripts/research_lab.py "${ARGS[@]}"
+          cat research_out/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload heatmaps and plots
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-lab-outputs
+          path: research_out/
+          retention-days: 30
