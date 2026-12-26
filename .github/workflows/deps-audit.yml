@@ -1,61 +1,50 @@
-name: Dependency & Feature Audit
+name: Unused Features Audit
 
 on:
   workflow_dispatch:
 
 env:
-  CARGO_TERM_COLOR: always
+  CARGO_TERM_COLOR: never
+  NO_COLOR: "1"
+  TERM: dumb
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   audit:
-    name: udeps + unused-features
+    name: cargo-features-manager prune
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchains
-        run: |
-          rustup default stable
-          rustup toolchain install nightly --profile minimal
+      - name: Install Rust toolchain
+        run: rustup default stable
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Install cargo-udeps and cargo-unused-features
-        run: cargo install --locked cargo-udeps cargo-unused-features
+      - name: Install cargo-features-manager
+        run: cargo install cargo-features-manager
 
-      - name: Run cargo-udeps (unused crates)
+      - name: Run cargo features prune (dry-run)
         run: |
           set +e
-          cargo +nightly udeps --all-targets --all-features 2>&1 | tee udeps.txt
+          cargo features prune --dry-run --skip-tests < /dev/null 2>&1 | tee features-prune.txt
+          PRUNE_STATUS=${PIPESTATUS[0]}
           set -e
           {
-            echo "### cargo-udeps"
+            echo "### cargo features prune --dry-run --skip-tests"
             echo '```text'
-            cat udeps.txt
+            cat features-prune.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Run unused-features (unused feature flags)
-        run: |
-          unused-features analyze
-          unused-features build-report --input report.json
-          {
-            echo "### unused-features (report.json)"
-            echo '```json'
-            cat report.json
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$PRUNE_STATUS"
 
       - name: Upload audit report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: deps-audit-report
-          path: |
-            udeps.txt
-            report.json
-            report.html
+          name: unused-features-report
+          path: features-prune.txt
           retention-days: 14
