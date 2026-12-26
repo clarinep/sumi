@@ -1,0 +1,61 @@
+name: Dependency & Feature Audit
+
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  audit:
+    name: udeps + unused-features
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchains
+        run: |
+          rustup default stable
+          rustup toolchain install nightly --profile minimal
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-udeps and cargo-unused-features
+        run: cargo install --locked cargo-udeps cargo-unused-features
+
+      - name: Run cargo-udeps (unused crates)
+        run: |
+          set +e
+          cargo +nightly udeps --all-targets --all-features 2>&1 | tee udeps.txt
+          set -e
+          {
+            echo "### cargo-udeps"
+            echo '```text'
+            cat udeps.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run unused-features (unused feature flags)
+        run: |
+          unused-features analyze
+          unused-features build-report --input report.json
+          {
+            echo "### unused-features (report.json)"
+            echo '```json'
+            cat report.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: deps-audit-report
+          path: |
+            udeps.txt
+            report.json
+            report.html
+          retention-days: 14
